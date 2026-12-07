@@ -62,6 +62,7 @@ reg sda_out;
 reg sda_en;
 reg scl_out;
 reg ack_val;
+reg ack_sampled;
 always @(posedge clk or negedge rst_n)
 begin
     if(!rst_n)
@@ -99,6 +100,7 @@ begin
         done <= 1'b0;
         out_data <= 8'd0;
         ack_val <= 1'b0;
+        ack_sampled <= 1'b0;
     end
     else
     begin
@@ -106,6 +108,9 @@ begin
 STATE_IDLE:
 begin
     done <= 1'b0;
+    sda_en <= 1'b0;
+    sda_out <= 1'b1;
+    ack_sampled <= 1'b0;
     if(start)
     begin
         current_state <= STATE_START;
@@ -118,7 +123,7 @@ begin
     sda_en  <= 1'b1;
     sda_out <= 1'b0;
     if((scl_out==1'b0) &&
-       (clk_cnt==0))
+       (clk_cnt==CLK_DIV_VAL/2))
     begin
         current_state <= STATE_ADDR;
     end
@@ -127,12 +132,14 @@ STATE_ADDR:
 begin
     sda_en  <= 1'b1;
     sda_out <= shift_reg[7];
-    if((scl_out==1'b1) &&
-       (clk_cnt==0))
+    if((scl_out==1'b0) &&
+       (clk_cnt==CLK_DIV_VAL/2))
     begin
         if(bit_cnt==7)
         begin
            bit_cnt <= 0;
+           sda_en <= 1'b0;
+           ack_sampled <= 1'b0;
            current_state <= STATE_ACK_ADDR;
         end
         else
@@ -145,9 +152,9 @@ end
 STATE_ACK_ADDR:
 begin
     sda_en <= 1'b0;
-    if((scl_out==1'b1) &&(clk_cnt==CLK_DIV_VAL/2))
+    if((scl_out==1'b1) && (clk_cnt==CLK_DIV_VAL/2))
     begin
-             $display("------------------------------------------------");
+        $display("------------------------------------------------");
         $display("ADDRESS ACK @ %0t", $time);
         $display("State      = %0d", current_state);
         $display("clk_cnt    = %0d", clk_cnt);
@@ -156,6 +163,11 @@ begin
         $display("sda_en     = %b", sda_en);
         $display("Slave ACK? = %b", !sda);
         ack_val <= !sda;
+        ack_sampled <= 1'b1;
+    end
+    else if(ack_sampled && (scl_out==1'b0) && (clk_cnt==CLK_DIV_VAL/2))
+    begin
+        ack_sampled <= 1'b0;
         if(!wr)
         begin
             shift_reg <= in_data;
@@ -171,16 +183,18 @@ STATE_WRITE_DATA:
 begin
     sda_en <= 1'b1;
     sda_out <= shift_reg[7];
-    if((scl_out==1'b1) && (clk_cnt==CLK_DIV_VAL/2))
+    if((scl_out==1'b0) && (clk_cnt==CLK_DIV_VAL/2))
     begin
         if(bit_cnt==7)
         begin
             bit_cnt <= 0;
+            sda_en <= 1'b0;
+            ack_sampled <= 1'b0;
             current_state <= STATE_ACK_DATA;
         end
         else
         begin
-           bit_cnt <= bit_cnt + 1'b1;
+            bit_cnt <= bit_cnt + 1'b1;
             shift_reg <={shift_reg[6:0], 1'b0};
         end
     end
@@ -190,20 +204,25 @@ begin
     sda_en <= 1'b0;
     if((scl_out==1'b1) &&
        (clk_cnt==CLK_DIV_VAL/2))
-       begin
-       shift_reg <= {shift_reg[6:0], sda};
+    begin
+        shift_reg <= {shift_reg[6:0], sda};
         if(bit_cnt==7)
         begin
-           out_data <={shift_reg[6:0],sda};
+            out_data <= {shift_reg[6:0], sda};
             bit_cnt <= 0;
-            current_state <= STATE_ACK_DATA;
-       end
+            ack_sampled <= 1'b1;
+        end
         else
         begin
             bit_cnt <= bit_cnt + 1'b1;
         end
-     end
     end
+    else if(ack_sampled && (scl_out==1'b0) && (clk_cnt==1))
+    begin
+        ack_sampled <= 1'b0;
+        current_state <= STATE_ACK_DATA;
+    end
+end
 STATE_ACK_DATA:
 begin
     if(!wr)
@@ -212,40 +231,46 @@ begin
         if((scl_out==1'b1) &&
            (clk_cnt==CLK_DIV_VAL/2))
         begin
-	        $display("------------------------------------------------");
-        $display("DATA ACK @ %0t", $time);
-        $display("State      = %0d", current_state);
-        $display("clk_cnt    = %0d", clk_cnt);
-        $display("SCL        = %b", scl);
-        $display("SDA        = %b", sda);
-        $display("sda_en     = %b", sda_en);
-        $display("Slave ACK? = %b", !sda);
+            $display("------------------------------------------------");
+            $display("DATA ACK @ %0t", $time);
+            $display("State      = %0d", current_state);
+            $display("clk_cnt    = %0d", clk_cnt);
+            $display("SCL        = %b", scl);
+            $display("SDA        = %b", sda);
+            $display("sda_en     = %b", sda_en);
+            $display("Slave ACK? = %b", !sda);
             ack_val <= !sda;
+            ack_sampled <= 1'b1;
+        end
+        else if(ack_sampled && (scl_out==1'b0) && (clk_cnt==CLK_DIV_VAL/2))
+        begin
+            ack_sampled <= 1'b0;
             if(stop)
             begin
+                sda_en <= 1'b1;
+                sda_out <= 1'b0;
                 current_state <= STATE_STOP;
             end
             else
             begin
                 done <= 1'b1;
-               current_state <= STATE_IDLE;
+                current_state <= STATE_IDLE;
             end
         end
     end
     else
     begin
         sda_en <= 1'b1;
-        if(stop)
-        begin
-            sda_out <= 1'b1;
-        end
-        else
-        begin
-            sda_out <= 1'b0;
-        end
+        sda_out <= stop ? 1'b1 : 1'b0;
         if((scl_out==1'b1) &&
            (clk_cnt==CLK_DIV_VAL/2))
         begin
+            ack_sampled <= 1'b1;
+        end
+        else if(ack_sampled && (scl_out==1'b0) && (clk_cnt==CLK_DIV_VAL/2))
+        begin
+            ack_sampled <= 1'b0;
+            sda_out <= 1'b0;
             current_state <= STATE_STOP;
         end
     end
@@ -253,18 +278,15 @@ end
 STATE_STOP:
 begin
     sda_en <= 1'b1;
-    if(scl_out==1'b1)
+    if(scl_out==1'b0)
     begin
-        if(clk_cnt==0)
-        begin
-           sda_out <= 1'b0;
-        end
-        else if(clk_cnt==CLK_DIV_VAL-1)
-        begin
-            sda_out <= 1'b1;
-            done <= 1'b1;
-            current_state <= STATE_IDLE;
-        end
+        sda_out <= 1'b0;
+    end
+    else if((scl_out==1'b1) && (clk_cnt==CLK_DIV_VAL/2))
+    begin
+        sda_out <= 1'b1;
+        done <= 1'b1;
+        current_state <= STATE_IDLE;
     end
 end
 default:begin

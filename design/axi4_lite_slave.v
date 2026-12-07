@@ -87,6 +87,7 @@ begin
     begin
         AWREADY <= 1'b0;
         WREADY  <= 1'b0;
+        start   <= 1'b0;
         BVALID  <= 1'b0;
         BRESP   <= 2'b00;
 
@@ -106,6 +107,7 @@ begin
     begin
         AWREADY <= 1'b0;
         WREADY  <= 1'b0;
+        start   <= 1'b0;
 
         if(AWVALID && !AWREADY)
         begin

@@ -1,0 +1,25 @@
+name: RTL Simulation CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  rtl-simulation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Icarus Verilog
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iverilog
+
+      - name: Compile and run AXI_PC testbench
+        run: |
+          iverilog -g2005 -o sim.vvp design/i2c_master.v design/axi4_lite_master.v design/axi4_lite_slave.v design/axi4_lite_top.v tb/tb_axi4_lite_top.v
+          vvp sim.vvp > sim.log
+          grep -q "ALL AXI4-LITE I2C TESTS PASSED" sim.log

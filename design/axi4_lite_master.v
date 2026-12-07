@@ -112,9 +112,7 @@ begin
         rd_data <= {DATA_WIDTH{1'b0}};
         done    <= 1'b0;
     end
-end
-
-    always @(*)
+    else
     begin
         case(state)
         IDLE:
@@ -208,5 +206,6 @@ end
             state <= IDLE;
         endcase
     end
+end
 
 endmodule
