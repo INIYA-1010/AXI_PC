@@ -1,0 +1,15 @@
+# Compiled simulation binaries & waveforms
+*.vvp
+*.vcd
+*.fst
+simv
+a.out
+work/
+*.log
+
+# Vim / editor temp files & OS artifacts
+*.swp
+*.swo
+*.un~
+*~
+.DS_Store
